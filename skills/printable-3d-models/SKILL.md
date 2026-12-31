@@ -66,6 +66,8 @@ python3 scripts/lock_checks.py lock requirements.json spec.json assembly.json sl
 
 This is here because an agent once moved the load in a strength test until a weak part passed. The checks now fail when a locked target changes. When one fails, change the model. If the target itself was wrong, `accept` the change with a reason. The old value, new value and reason then stay in every report, and go in your reply.
 
+A check that can't fail proves nothing, even if nobody touched it. So run each load test, and any check you write yourself, once on a version that should fail, such as the same part at half the thickness. If that passes too, the test is wrong: fix the test before you trust it.
+
 ## 3. Print it in software
 
 ```bash
@@ -92,9 +94,9 @@ The scripts can't see everything, so go through its life in order:
 
 Work out loads with numbers, then stop when it is strong enough for its job. **Extra margin has a price.** Thicker, heavier, glued or buried is often a worse object, so weigh each fix against what makes the thing good and don't trade that away for a rare mishap that would only cost a reprint. Tell them about the trade instead.
 
-For something with moving parts, several pieces or a print of several hours, get a second opinion if you can start a separate agent. Give it the person's own words and the files, not your reasoning, and ask it to find what would stop the first print from working. Check its claims before acting on them, since a reviewer can be wrong or too cautious.
+For something with moving parts, several pieces or a print of several hours, get a second opinion if you can start a separate agent. Give it the person's own words and the files, not your reasoning, and ask it to find what would stop the first print from working. Name any load position, limit or contact area you chose yourself, and have it work those out from scratch. That is how the moved load above was caught. Check its claims before acting on them, since a reviewer can be wrong or too cautious.
 
-Finally, run `scripts/lock_checks.py show` and go through the requirement list. Each line needs its proof or a plain "not proven".
+Finally, run `python3 scripts/lock_checks.py final part.stl lid.stl assembly.json` with every file you will send. It fails if a check never ran, ran on an older version of a file, or failed, and it shows any target that changed. Then go through the requirement list. Each line needs its proof or a plain "not proven".
 
 ## 5. Hand over the finished files
 

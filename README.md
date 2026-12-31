@@ -55,7 +55,7 @@ If you know a skill that already does one of these, open an issue and I'll corre
 | `check_assembly.py` | Do the parts and hardware go together, move, and stay in, on those prints too? |
 | `slice_check.py` | What does the slicer really print, and what did it drop? |
 | `add_pause.py` | Does the printer stop at the right layer for magnets? |
-| `lock_checks.py` | Did the agent change a target to make it pass? |
+| `lock_checks.py` | Did the agent change a target to make it pass? Did every check run on the exact files it's sending? |
 | `render.py` | Does it look right from every side, and cut open? |
 | `selftest.py` | Do the checkers still catch planted faults? |
 
@@ -89,7 +89,7 @@ npx skills add Zxchz/printable-3d-models -g
 
 - **It can't promise a perfect first print, and it hasn't been proven to reduce failed ones.** The scripts catch the faults planted in `selftest.py`, but nobody has run a controlled comparison with and without the skill.
 - The software print assumes a tuned printer. It doesn't know about warping, damp filament, a dirty plate or layer bonding, and it can't predict feel or sound.
-- The lock makes a changed target visible. It can't stop an agent that deletes the lock file, so for a hard block, add a rule in your agent's own settings.
+- The lock makes a changed target visible. A deleted lock is restored from a copy outside the project, but an agent with shell access could remove that too. For a hard block, add a hook or rule in your agent's own settings.
 - It doesn't simulate several loose magnets pulling on each other, or parts that bend.
 - The slicer check is for filament printers. Bambu profiles are the best tested. Other brands go through the profiles that ship with Bambu Studio.
 - The ARM setup was tested by imitating an ARM machine, not on a real one.

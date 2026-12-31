@@ -63,6 +63,7 @@ judge("40 cuts", f"lost {len(lost)}", "lost 0")
 
 run = lambda *c: (lambda r: r.stdout + r.stderr)(subprocess.run([sys.executable, *c], capture_output=True, text=True))
 with tempfile.TemporaryDirectory() as d:
+    os.environ["PRINTABLE_LOCKS"] = f"{d}/locks"
     for n, (m, extra, want) in PARTS.items():
         m.export(f"{d}/{n}.stl"); judge(n, run(f"{HERE}/check_print.py", f"{d}/{n}.stl", "--printer", "X2D", *extra), want)
     difference([rod(30, 4), union([rod(5.3, 2.3, (12, 0, 1)), box(20, 5.3, 2.3, (22, 0, 1))])]).export(f"{d}/open-slot.stl")
@@ -84,8 +85,14 @@ with tempfile.TemporaryDirectory() as d:
     def moved(at, to):
         json.dump({"parts": {"m": {"disc": [5, 2], "at": at}, "n": {"disc": [5, 2]}}, "moves": [{"name": "in", "part": "m", "from": to, "against": ["n"]}]}, open(f"{d}/m.json", "w"))
         return run(f"{HERE}/check_assembly.py", f"{d}/m.json")
-    judge("assembly as written", moved([0, 0, 5], [0, 0, 9]), None); judge("part moved", moved([0, 0, 6], [0, 0, 9]), None)
-    judge("path shortened", moved([0, 0, 6], [0, 0, 1]), "FAIL  check changed: m.json, moves > in > from")
+    judge("assembly as written", moved([0, 0, 2.5], [0, 0, 9]), None); judge("part moved", moved([0, 0, 3], [0, 0, 9]), None)
+    far = {"parts": {"m": {"disc": [5, 2], "at": [0, 0, 9]}, "n": {"disc": [5, 2]}}}
+    for n, extra, want in (("sweep past nothing", {"moves": [{"name": "in", "part": "m", "from": [0, 0, 9], "against": ["n"]}]}, "WARN  proves nothing"),
+                           ("hold that starts inside", {"parts": {"m": {"disc": [5.2, 2]}, "n": {"disc": [5, 2]}}, "clear": [{"a": "m", "b": "n"}], "hold": [{"name": "stays", "part": "m", "to": [0, 0, 9], "against": ["n"]}]}, "FAIL  proves nothing")):
+        f = f"{d}/{n}.json"; json.dump({**far, **extra}, open(f, "w")); judge(n, run(f"{HERE}/check_assembly.py", f), want)
+    os.remove(f"{d}/checks.lock.json"); judge("lock deleted", pr(), "WARN  check changed: the lock on spec.json was deleted")
+    final = lambda: run(f"{HERE}/lock_checks.py", "final", f"{d}/plate.stl"); judge("final, not sliced", final(), "FAIL  plate.stl: slice_check.py never ran")
+    judge("path shortened", moved([0, 0, 3], [0, 0, 1]), "FAIL  check changed: m.json, moves > in > from")
     open(f"{d}/slam.test.txt", "w").write("load 40 N at rim\n"); lk = lambda *x: run(f"{HERE}/lock_checks.py", *x, f"{d}/slam.test.txt"); lk("lock")
     open(f"{d}/slam.test.txt", "w").write("load 40 N at hub\n"); judge("load moved in another tool's test", lk("show"), "+load 40 N at hub")
     J = {"parts": {"a": {"disc": [20, 5], "at": [0, 0, 2.5]}, "b": {"disc": [20, 5], "at": [0, 0, 7.6]}}, "clear": [{"a": "a", "b": "b", "min": 0.05, "permanent": True}]}
@@ -101,6 +108,8 @@ with tempfile.TemporaryDirectory() as d:
         for n, want in SLICED.items(): judge("slice " + n, run(f"{HERE}/slice_check.py", f"{d}/{n}.stl"), want)
         union([box(10, 10, 5, (-7, 0, 0)), box(10, 10, 5, (7, 0, 0)), box(6, .12, 5)]).export(f"{d}/thin-web.stl")
         for p in ("Bambu Lab P1S", "Bambu Lab A1 mini"): judge("slice on " + p, run(f"{HERE}/slice_check.py", f"{d}/plate.stl", "--printer", p), None)
+        pr(); judge("final", final(), "2 of 2 checks passed on these exact files")
+        keep = open(f"{d}/plate.stl", "rb").read(); box(40, 30, 6.2).export(f"{d}/plate.stl"); judge("final, edited since", final(), "ran on an older version"); open(f"{d}/plate.stl", "wb").write(keep)
         judge("setting lost", run("-c", f"import sys; sys.path.insert(0, {HERE!r}); sys.argv = ['x']; import slice_check as s, argparse; R = s.Report(); s.ignored(R, {{'wall_loops': '2'}}, argparse.Namespace(set=[]), {{'wall_loops': '4'}}); R.show('x')"), "FAIL  setting ignored: asked for wall_loops=4, the slicer used 2")
         vp = lambda *f: run(f"{HERE}/virtual_print.py", *f)
         for n, want in (("joint-0.35", None), ("joint-0.1", "FAIL  fuses together"), ("thin-web", "FAIL  falls apart")):

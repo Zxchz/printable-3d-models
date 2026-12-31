@@ -1,5 +1,5 @@
 """Shared helpers: loading meshes, cutting them into layers, printing findings."""
-import json, sys
+import hashlib, json, os, sys
 import numpy as np
 import trimesh
 import shapely
@@ -135,7 +135,24 @@ class Report:
                 print(f"  {lv}  {k}: and {n - limit} more like this")
 
 
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def remember(files, result):
+    """Notes that this script checked these exact files, for lock_checks.py final."""
+    me = os.path.basename(sys.argv[0])
+    for f in files:
+        log = os.path.join(os.path.dirname(os.path.abspath(f)), "checks.runs.json")
+        try:
+            J = json.load(open(log)) if os.path.exists(log) else {}
+            J.setdefault(os.path.basename(f), {})[me] = {"sha": sha(f), "result": result}
+            json.dump(J, open(log, "w"), indent=1)
+        except (OSError, ValueError): print(f"  couldn't write {log}, so lock_checks.py final won't see this run")
+
+
 def finish(reports, path=None):
+    for f, r in reports.items(): remember([f], r.worst())
     if path:
         json.dump({k: dict(result=r.worst(), findings=[{a: b for a, b in i.items() if a != 'mid'} for i in r.items]) for k, r in reports.items()}, open(path, "w"), indent=1)
     sys.exit(1 if any(r.worst() == "FAIL" for r in reports.values()) else 0)

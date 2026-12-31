@@ -173,15 +173,19 @@ def main(path):
             hit, close, _ = travel(m, FAT[k], [(o, FAT[o]) for o in m["against"]], [o for o in m["against"] if frozenset((k, o)) in touching])
             if hit: R.add("FAIL", "binds on a fat print", f"{m['name']}: clear as drawn, but hits {hit[1]} by {hit[0]:.2f} mm3 at {hit[2]} at the large end of print error"); continue
         if near[0] < m.get("min", 0): R.add("WARN", "tight path", f"{m['name']}: only {near[0]:.3f} mm from {near[1]} at {near[2]}, wanted {m['min']}")
+        elif near[0] > 2: R.add("WARN", "proves nothing", f"{m['name']}: never comes within 2 mm of {', '.join(m['against'])}, so this could hardly fail; check the path and the parts it should pass")
         else: R.add("NOTE", "moves", f"{m['name']}: clear in {n} positions, closest {near[0]:.3f} mm" + (", clear on a fat print too" if fat else ""))
     for h in J.get("hold", []):
         names(h["part"], *h["against"]); k = h["part"]
+        stuck = [o for o in h["against"] if over(S[k], S[o]) > 0.05]
+        if stuck: R.add("FAIL", "proves nothing", f"{h['name']}: {k} already overlaps {', '.join(stuck)} before it moves, so it would count as held whatever the shape"); continue
         hit, _, _ = travel(h, S[k], [(o, S[o]) for o in h["against"]])
         if not hit: R.add("FAIL", "not held", f"{h['name']}: nothing stops it on that path"); continue
         if worst_ok(k, *h["against"]) and not travel(h, THIN[k], [(o, THIN[o]) for o in h["against"]])[0]:
             R.add("FAIL", "slips out of a thin print", f"{h['name']}: {hit[1]} blocks it as drawn, but not at the small end of print error"); continue
         R.add("NOTE", "held", f"{h['name']}: {hit[1]} blocks it")
     R.show(os.path.basename(path), limit=20)
+    remember([os.path.join(folder, p["file"]) for p in J["parts"].values() if "file" in p], R.worst())
     finish({path: R})
 
 
