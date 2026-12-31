@@ -12,7 +12,7 @@
    "bar":    {"box": [4, 4, 20], "at": [0, 0, 10]}},
  "clear":  [{"a": "lid", "b": "base", "min": 0.2, "max": 0.4}],
  "touch":  [["magnet", "base"]],
- "press":  [{"name": "magnet in ribs", "hole": 5.7, "part": 6.0, "part_tol": 0.05, "max": 0.45}],
+ "press":  [{"name": "pin in hub", "hole": 5.7, "part": 6.0, "part_tol": 0.05, "max": 0.45}],
  "moves":  [{"name": "drop the magnet in", "part": "magnet", "from": [0, 0, 15], "against": ["base"], "min": 0.05},
             {"name": "turn the lid", "part": "lid", "axis": [0, 0, 1], "about": [0, 0, 0], "degrees": [0, 360], "against": ["base"], "min": 0.1}],
  "hold":   [{"name": "magnet can't fall out", "part": "magnet", "to": [0, 0, 5], "against": ["base", "lid"]}]}
@@ -22,11 +22,19 @@ A hex has two corners on the X axis, like build123d's RegularPolygon.
 Put hardware in the middle of its play, not resting on a wall, or the closest gap reads as zero. Use "touch" for real contact.
 "at" moves a file part from where its file puts it. "turn" is degrees about X, then Y, then Z, applied first.
 "print_error" is how far a printed gap may be off, in total. "tol" is how far bought hardware may be off its nominal size.
+
+Run virtual_print.py on the parts first. Its .fat.stl and .thin.stl files are then used by themselves: fits and movements are
+repeated with fat prints and oversized hardware, holds with thin prints and undersized hardware. A ceiling that sags into a pocket counts. Print orientation matters,
+so the "file" must be the STL that will be printed.
+
 clear   the gap must stay at least "min" at the nominal size, and must not vanish in the worst case. This counts for
         up-and-down play between separate parts as well as for sideways gaps
-press   hole minus part, checked against print error: a squeeze smaller than the error is not a press fit.
-        It stays a warning until "tested": true says that a printed test piece held
-        Add "permanent": true to a clear or press fit that can't be undone, such as a one-way snap. It fails until tested.
+        "permanent": true, for a step that can't be undone, asks for 0.05 mm to spare on the fat print too
+press   hole minus part, checked against print error: a squeeze smaller than the error is not a press fit
+snaps   {"name": "lid hook", "length": 12, "thick": 1.6, "hook": 0.8, "gap": 0.2, "material": "PETG", "often": true}
+        arm length and thickness, how far the hook reaches past the edge it grabs, and the sideways play it has to give away first
+        Checks bending strain with a thick arm and a deep hook, and grip with a shallow one
+"tested": "what was seen" on a clear, press or snap accepts a result from a real print that the person already has
 moves   the part travels from an offset (or through degrees) to its place without hitting anything
 hold    the opposite: the part must be blocked on the way out
 Every pair that is not listed under "clear", "touch" or "press" must simply not overlap.
@@ -70,11 +78,29 @@ def main(path):
     S = {k: make(p, folder) for k, p in J["parts"].items()}
     BIG = {k: make(p, folder, p.get("tol", 0)) for k, p in J["parts"].items()}
     known = set(S)
+    FAT, THIN, SMALL = {}, {}, {k: make(p, folder, -p.get("tol", 0)) for k, p in J["parts"].items()}
+    for k, p in J["parts"].items():
+        if "file" not in p: FAT[k], THIN[k] = BIG[k], SMALL[k]; continue
+        f = os.path.join(folder, p["file"]); alt = {w: f"{os.path.splitext(f)[0]}.{w}.stl" for w in ("fat", "thin")}
+        if not all(map(os.path.exists, alt.values())): continue
+        if min(map(os.path.getmtime, alt.values())) < os.path.getmtime(f):
+            R.add("FAIL", "old virtual print", f"{p['file']} changed after its virtual print; run virtual_print.py again"); continue
+        FAT[k], THIN[k] = (make(dict(p, file=f"{os.path.splitext(p['file'])[0]}.{w}.stl"), folder) for w in ("fat", "thin"))
+    missing = sorted(set(S) - set(FAT))
+    if missing: R.add("WARN", "nominal only", f"no virtual print of {', '.join(missing)}, so fits and movements there are checked at the drawn size; run virtual_print.py")
+    touching = {frozenset(t) for t in J.get("touch", [])}
+    worst_ok = lambda *ks: all(k in FAT for k in ks)
     def names(*ks):
         for k in ks:
             if k not in known: sys.exit(f"unknown part {k!r}; parts are {sorted(known)}")
     gap = lambda a, b: a.min_gap(b, 5.0)
     over = lambda a, b: (a ^ b).volume()
+    def spot(a, b):
+        q = (a ^ b).bounding_box(); return f"x {q[0]:.1f} to {q[3]:.1f}, y {q[1]:.1f} to {q[4]:.1f}, z {q[2]:.2f} to {q[5]:.2f}"
+    def squeezed(a, b, permanent):
+        v = over(a, b)
+        if v > 0.02: return f"{v:.2f} mm3 of overlap ({spot(a, b)})"
+        return "under 0.05 mm left, too little for a step that can't be undone," if permanent and gap(a, b) < 0.05 else ""
     skip = set()
 
     for c in J.get("clear", []):
@@ -84,9 +110,11 @@ def main(path):
         label = f"{c['a']} to {c['b']}"
         if v > 1e-3: R.add("FAIL", "overlap", f"{label}: {v:.2f} mm3 inside each other")
         elif g < c.get("min", 0) - 5e-3: R.add("FAIL", "too close", f"{label}: {g:.3f} mm, wanted at least {c['min']}")
-        elif g <= tol and not c.get("tested"): R.add("FAIL", "gap is a guess", f"{label}: {g:.3f} mm, but the print and the hardware can be off by {tol:.2f}, so it may bind. Open it, or prove it with a test piece")
+        elif g <= tol and not c.get("tested"): R.add("FAIL", "gap is a guess", f"{label}: {g:.3f} mm, but the print and the hardware can be off by {tol:.2f}, so it may bind. Open it, or change the design so that this gap doesn't matter")
+        elif bad := (not c.get("tested") and worst_ok(c["a"], c["b"]) and squeezed(FAT[c["a"]], FAT[c["b"]], c.get("permanent"))):
+            R.add("FAIL", "binds on a fat print", f"{label}: {g:.3f} mm as drawn, but {bad} at the large end of print error")
         elif "max" in c and g > c["max"] + 5e-3: R.add("WARN", "sloppy", f"{label}: {g:.3f} mm, wanted at most {c['max']}")
-        else: R.add("NOTE", "clear", f"{label}: {g:.3f} mm at the closest point")
+        else: R.add("NOTE", "clear", f"{label}: {g:.3f} mm at the closest point" + (f", {gap(FAT[c['a']], FAT[c['b']]):.3f} fat, {gap(THIN[c['a']], THIN[c['b']]):.3f} thin" if worst_ok(c["a"], c["b"]) else ""))
     for a, b in J.get("touch", []):
         names(a, b); skip.add(frozenset((a, b)))
         v = over(S[a], S[b]); g = gap(S[a], S[b])
@@ -97,42 +125,61 @@ def main(path):
             v = over(S[a], S[b])
             if v > 0.01: R.add("FAIL", "overlap", f"{a} and {b}: {v:.2f} mm3 inside each other")
 
-    for c in J.get("clear", []) + J.get("press", []):
-        if c.get("permanent") and not c.get("tested"):
-            R.add("FAIL", "permanent and untested", f"{c.get('name') or c['a'] + ' to ' + c['b']}: it can't be undone, so a test piece must cover this fit before the full part is printed")
     if err < 0.1: R.add("WARN", "optimistic", f"print_error is {err}; use 0.1 or more unless this printer has been measured")
     for p in J.get("press", []):
         sq = p["part"] - p["hole"]; tol = err + p.get("part_tol", 0.05); lo, hi = sq - tol, sq + tol
         text = f"{p['name']}: squeeze {sq:.2f} mm, really {lo:.2f} to {hi:.2f}"
         if sq <= 0: R.add("FAIL", "no grip", f"{text}; the hole is not smaller than the part")
-        elif lo <= 0: R.add("FAIL", "grip is a guess", f"{text}, so it can come out loose. Print a test piece, or hold it by shape (a cap, a lip or a slot)")
+        elif lo <= 0: R.add("FAIL", "grip is a guess", f"{text}, so it can come out loose. Hold it by shape instead (a cap, a lip, a slot or a screw)")
         elif hi > p.get("max", 0.45): R.add("WARN", "may split", f"{text}; over {p.get('max', 0.45)} mm can crack the wall or refuse to go in")
-        elif not p.get("tested"): R.add("WARN", "untested press fit", text + '. The sum works, but only a test piece proves a press fit; set "tested": true once one has held')
-        else: R.add("NOTE", "press", text + ", and a test piece held")
+        elif not p.get("tested"): R.add("WARN", "friction only", text + ". It grips on paper, but plastic relaxes and friction varies, so give it a shape to hold it as well")
+        else: R.add("NOTE", "press", f"{text}, and seen to work: {p['tested']}")
+    LIMIT = {"PLA": (1.5, 1.0), "PETG": (2.5, 1.5), "ABS": (2.5, 1.5), "ASA": (2.5, 1.5), "PA": (3.5, 2.5)}  # % strain: a few times, often
+    for p in J.get("snaps", []):
+        mat = p.get("material", "PLA").upper()
+        if mat not in LIMIT: sys.exit(f"snap material must be one of {sorted(LIMIT)}")
+        lim = LIMIT[mat][bool(p.get("often"))]; bend = p["hook"] + err; strain = 150 * (p["thick"] + err) * bend / p["length"] ** 2; grip = p["hook"] - p.get("gap", 0.2) - 2 * err
+        text = f"{p['name']}: up to {strain:.1f}% strain (limit {lim}% for {mat}), at least {grip:.2f} mm of hook left"
+        if p.get("tested"): R.add("NOTE", "snap", f"{text}, and seen to work: {p['tested']}")
+        elif strain > lim: R.add("FAIL", "snap breaks", text + ". Make the arm longer or thinner, or the hook smaller")
+        elif grip < 0.2: R.add("FAIL", "snap lets go", text + ". Deepen the hook or take out sideways play")
+        else: R.add("NOTE", "snap", text)
 
-    for m in J.get("moves", []) + [dict(h, hold=True) for h in J.get("hold", [])]:
-        names(m["part"], *m["against"]); part = BIG[m["part"]] if not m.get("hold") else S[m["part"]]
-        others = [(k, S[k]) for k in m["against"]]
+    def travel(m, part, others, home=(), measure=False):
+        """(worst collision, closest approach, steps). home: pairs that touch when seated, whose seated overlap is allowed."""
         if "degrees" in m:
             a0, a1 = m["degrees"]; steps = np.linspace(a0, a1, max(2, int(abs(a1 - a0) / m.get("step", 2)) + 1))
             poses = [(f"{t:.0f} deg", spin(part, m["axis"], m.get("about", [0, 0, 0]), t)) for t in steps]
         else:
             off = np.array(m.get("from", m.get("to")), float); n = max(2, int(np.linalg.norm(off) / m.get("step", 0.25)) + 1)
             poses = [(f"{np.round(off * t, 2).tolist()}", part.translate((off * t).tolist())) for t in np.linspace(1, 0, n)]
-        worst = (9e9, "", ""); hit = None
+        near = (9e9, "", ""); hit = None; free = {k: over(part, o) if k in home else 0 for k, o in others}
         for label, pose in poses:
             for k, o in others:
-                v = over(pose, o)
-                if v > 0.02 and (hit is None or v > hit[0]): hit = (v, k, label)
-                if v <= 0.02:
+                v = over(pose, o) - free[k]
+                if v > 0.02 and (hit is None or v > hit[0]): hit = (v, k, f"{label} ({spot(pose, o)})")
+                if measure and v <= 0.02:
                     g = gap(pose, o)
-                    if g < worst[0]: worst = (g, k, label)
-        if m.get("hold"):
-            if hit: R.add("NOTE", "held", f"{m['name']}: {hit[1]} blocks it")
-            else: R.add("FAIL", "not held", f"{m['name']}: nothing stops it on that path")
-        elif hit: R.add("FAIL", "blocked", f"{m['name']}: hits {hit[1]} by {hit[0]:.2f} mm3 at {hit[2]}")
-        elif worst[0] < m.get("min", 0): R.add("WARN", "tight path", f"{m['name']}: only {worst[0]:.3f} mm from {worst[1]} at {worst[2]}, wanted {m['min']}")
-        else: R.add("NOTE", "moves", f"{m['name']}: clear in {len(poses)} positions, closest {worst[0]:.3f} mm")
+                    if g < near[0]: near = (g, k, label)
+        return hit, near, len(poses)
+
+    for m in J.get("moves", []):
+        names(m["part"], *m["against"]); k = m["part"]
+        hit, near, n = travel(m, BIG[k], [(o, S[o]) for o in m["against"]], measure=True)
+        if hit: R.add("FAIL", "blocked", f"{m['name']}: hits {hit[1]} by {hit[0]:.2f} mm3 at {hit[2]}"); continue
+        fat = worst_ok(k, *m["against"])
+        if fat and not m.get("tested"):
+            hit, close, _ = travel(m, FAT[k], [(o, FAT[o]) for o in m["against"]], [o for o in m["against"] if frozenset((k, o)) in touching])
+            if hit: R.add("FAIL", "binds on a fat print", f"{m['name']}: clear as drawn, but hits {hit[1]} by {hit[0]:.2f} mm3 at {hit[2]} at the large end of print error"); continue
+        if near[0] < m.get("min", 0): R.add("WARN", "tight path", f"{m['name']}: only {near[0]:.3f} mm from {near[1]} at {near[2]}, wanted {m['min']}")
+        else: R.add("NOTE", "moves", f"{m['name']}: clear in {n} positions, closest {near[0]:.3f} mm" + (", clear on a fat print too" if fat else ""))
+    for h in J.get("hold", []):
+        names(h["part"], *h["against"]); k = h["part"]
+        hit, _, _ = travel(h, S[k], [(o, S[o]) for o in h["against"]])
+        if not hit: R.add("FAIL", "not held", f"{h['name']}: nothing stops it on that path"); continue
+        if worst_ok(k, *h["against"]) and not travel(h, THIN[k], [(o, THIN[o]) for o in h["against"]])[0]:
+            R.add("FAIL", "slips out of a thin print", f"{h['name']}: {hit[1]} blocks it as drawn, but not at the small end of print error"); continue
+        R.add("NOTE", "held", f"{h['name']}: {hit[1]} blocks it")
     R.show(os.path.basename(path), limit=20)
     finish({path: R})
 

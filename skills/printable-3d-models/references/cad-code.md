@@ -19,7 +19,7 @@ from build123d import *
 
 plate_x, plate_y, plate_z = 40, 30, 6
 screw_hole = 3.4            # M3 clearance, diameter
-nut_af, nut_depth = 5.9, 2.8  # across flats: 5.5 nut + 0.4 across
+nut_af, nut_depth = 5.9, 2.9  # across flats: 5.5 nut + 0.4 across
 
 with BuildPart() as p:
     with BuildSketch():

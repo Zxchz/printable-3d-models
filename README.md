@@ -2,7 +2,7 @@
 
 # Printable 3D Models
 
-**An agent skill that finds out why a 3D print will fail before you print it.**
+**Describe what you want. Get a 3D-printable file that was tested in software first, so you don't print tests.**
 
 [![Install with npx skills](https://img.shields.io/badge/install-npx%20skills-1a2128)](https://skills.sh/Zxchz/printable-3d-models)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d96e8)](LICENSE)
@@ -13,9 +13,11 @@ npx skills add Zxchz/printable-3d-models
 
 </div>
 
-![A grip bump in the model, the first printed layer that loses most of it, and the second layer printed over air](docs/layer-one.svg)
+![An M3 nut fits a 5.7 mm pocket as drawn, jams when the pocket prints tight, and still fits a 5.9 mm pocket that prints tight](docs/virtual-print.svg)
 
-AI agents can already write CAD code that exports a clean STL. Then the magnet falls out, the nut doesn't fit, or a small detail never gets printed. This skill makes the agent slice the part, check every fit against real print error, and print a small test piece before you spend hours on the full thing.
+AI agents can already write CAD code that exports a clean STL. Then the nut doesn't fit, the lid won't close, or a small detail never gets printed, and you find out hours later. This skill has the agent work out what the object must do, choose a design that forgives normal printer error, and try the print in software before you spend any filament.
+
+It's for any kind of object: brackets, boxes, electronics cases, replacement parts, hinges, fidgets, figurines, signs.
 
 It works with any agent that reads `SKILL.md` files and can run Python, such as Claude Code, Codex or Cursor.
 
@@ -24,9 +26,9 @@ It works with any agent that reads `SKILL.md` files and can run Python, such as 
 | The gap | Evidence | What this skill does |
 |---|---|---|
 | **Parts that don't work together** | On the [MUSE benchmark](https://arxiv.org/html/2605.28579v2), the best model scored 49% on manufacturability and 54% on assemblability | Measures overlaps, gaps and insertion paths, bought hardware included |
-| **Passing the checks, failing the job** | In [CADAgentBench](https://arxiv.org/pdf/2612.06015), about two thirds of the top design agents' failures had passed every check the agent could see | Has the agent write the spec before the model, and forbids changing a test to pass it |
+| **Passing the checks, failing the job** | In [CADAgentBench](https://arxiv.org/pdf/2612.06015), about two thirds of the top design agents' failures had passed every check the agent could see | Has the agent list what the object must do, including what you didn't say, and forbids changing a check to pass it |
 | **Print advice from memory** | In [one study](https://arxiv.org/html/2608.22128), advice from an LLM alone led to a good print in 9 of 24 trials. Adding measured geometry and a materials database made it 18 of 24 | Measures the actual mesh and the actual toolpaths |
-| **Guessed fits** | On a real print, a 5 mm magnet was loose in a 4.91 mm hole, and still loose at 4.71 mm | Fails any fit smaller than the print error, until a test piece proves it |
+| **Guessed fits** | On a real print, an M3 nut wouldn't go into a pocket drawn 0.2 mm wider than the nut, with small grip ribs | Repeats every fit with the print too big and too small. The picture above is that pocket without the ribs |
 
 These studies tested other systems, not this skill.
 
@@ -34,12 +36,13 @@ These studies tested other systems, not this skill.
 
 I had the code of 17 public 3D printing and CAD skill repos searched on December 30, 2026. Many are good. None appeared to have these:
 
-1. **It compares the sliced plastic with your model.** Other skills slice, and one draws the layers for the agent to look at. This one subtracts one from the other and fails the part if a detail got no plastic or a hole was filled in.
-2. **It catches details lost to first-layer trim.** Slicers shrink layer 1 slightly, which can remove the base of small ribs and bumps. That's the picture above.
-3. **It proves a magnet pause.** It adds the pause to a Bambu Studio project, slices that same file again, and reports which layer the printer stops after.
-4. **It blocks fits you can't undo.** A one-way snap fails until a test piece has covered it.
-5. **It has a script that cuts the test piece out of your real part,** so the walls, ribs and depth match. [flowful's cad-skill](https://github.com/flowful-ai/cad-skill) recommends the same idea as advice.
-6. **It installs its own slicer** on a Linux machine with no screen, including ARM machines through emulation.
+1. **It makes a test print in software.** It rebuilds your part from the slicer's real toolpaths twice, once with everything too big and once too small, based on published measurements of real prints. Then it repeats every fit, movement and hold on both. It never asks you to print a test piece.
+2. **It compares the sliced plastic with your model.** Other skills slice, and one draws the layers for the agent to look at. This one subtracts one from the other and fails the part if a detail got no plastic or a hole was filled in.
+3. **It catches details lost to first-layer trim.** Slicers shrink layer 1 slightly, which can remove the base of small ribs and bumps, as in the picture below.
+4. **It proves a print pause.** For parts sealed inside, it adds the pause to a Bambu Studio project, slices that same file again, and reports which layer the printer stops after.
+5. **It installs its own slicer** on a Linux machine with no screen, including ARM machines through emulation.
+
+![A grip bump in the model, the first printed layer that loses most of it, and the second layer printed over air](docs/layer-one.svg)
 
 If you know a skill that already does one of these, open an issue and I'll correct this list.
 
@@ -48,22 +51,25 @@ If you know a skill that already does one of these, open an issue and I'll corre
 | Script | Question it answers |
 |---|---|
 | `check_print.py` | Is the mesh closed, on the bed, thick enough and supported? |
-| `check_assembly.py` | Do the parts and hardware go together, move, and stay in? |
+| `virtual_print.py` | What comes out if the printer runs a little big or small? |
+| `check_assembly.py` | Do the parts and hardware go together, move, and stay in, on those prints too? |
 | `slice_check.py` | What does the slicer really print, and what did it drop? |
 | `add_pause.py` | Does the printer stop at the right layer for magnets? |
-| `fit_test.py` | What small piece settles this fit in minutes? |
 | `render.py` | Does it look right from every side, and cut open? |
 | `selftest.py` | Do the checkers still catch planted faults? |
 
 ![Render sheet with six outside views and two cuts through a magnet puck](docs/render-sheet.png)
 
-Five short reference pages cover print rules, fits and hardware, strength, CAD code, and failed prints. The agent reads only the ones it needs.
+Six short reference pages cover what matters for each kind of object, print rules, fits and hardware, strength, CAD code, and failed prints. The agent reads only the ones it needs.
 
 ## Try it
 
 ```text
-Make me a 40 mm fidget base that holds eight 6x3 magnets in a ring.
-No glue. I want to be able to take them out. Bambu X2D, PLA.
+Make a wall bracket for a shelf. It holds about 3 kg, 80 mm out from the wall, with two M4 screws. PETG on an A1 mini.
+```
+
+```text
+I need a case for my ESP32 board with the USB cable always plugged in. It has to open again.
 ```
 
 ```text
@@ -80,8 +86,8 @@ npx skills add Zxchz/printable-3d-models -g
 
 ## What it can't do
 
-- **It hasn't been proven to reduce failed prints.** The scripts catch the faults planted in `selftest.py`, but nobody has run a controlled comparison with and without the skill.
-- It can't predict exact fit, feel, sound or layer bonding on your printer. That's what the test piece is for.
+- **It can't promise a perfect first print, and it hasn't been proven to reduce failed ones.** The scripts catch the faults planted in `selftest.py`, but nobody has run a controlled comparison with and without the skill.
+- The software print assumes a tuned printer. It doesn't know about warping, damp filament, a dirty plate or layer bonding, and it can't predict feel or sound.
 - It doesn't simulate several loose magnets pulling on each other, or parts that bend.
 - The slicer check is for filament printers. Bambu profiles are the best tested. Other brands go through the profiles that ship with Bambu Studio.
 - The ARM setup was tested by imitating an ARM machine, not on a real one.

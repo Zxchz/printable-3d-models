@@ -1,6 +1,6 @@
 # Slicing and failures
 
-Contents: using slice_check.py · settings worth changing · failure causes · limits of the checks
+Contents: using slice_check.py · virtual_print.py · settings worth changing · failure causes · limits of the checks
 
 ## slice_check.py
 
@@ -19,6 +19,19 @@ Contents: using slice_check.py · settings worth changing · failure causes · l
 | wall over nothing | A bridge edge or steep curve. Fine if hidden and short, otherwise chamfer it |
 | slicer refused | Read its message. Often an object outside the plate, a floating part, or a filament that doesn't suit the `--plate` |
 
+## virtual_print.py
+
+It stacks the slicer's own lines back into two solids, `part.fat.stl` and `part.thin.stl`. Look at them with `render.py` when a finding is unclear.
+
+| Finding | Usual answer |
+|---|---|
+| fuses together | Open the gap to 0.3 mm a side, two or more layers up and down |
+| falls apart | The link is too thin for the slicer, or the drawn parts only touch |
+| binds on a fat print (from `check_assembly.py`) | Loosen it, add a lead-in, or hold it another way. The message says where. At a pocket's ceiling, deepen the pocket by a layer |
+| slips out of a thin print | A bigger lip or hook. 0.5 mm of overlap or more |
+
+It assumes a tuned printer. It doesn't know about warping, stringing, bad bed adhesion or loose belts.
+
 ## Settings worth changing
 
 - Strength: `wall_loops` 4 to 6 before more infill.
@@ -34,7 +47,7 @@ Ask for a photo of the failed area and of the first layer. Then look at the same
 
 | They see | Check first |
 |---|---|
-| Fit too tight or too loose | One caliper reading of the printed hole and of the part. Correct by that difference, once |
+| Fit too tight or too loose | One caliper reading of the printed hole and of the part. Correct by that difference once, then remove the need for it |
 | Small ribs or bumps missing or loose | First-layer trim, feature under two lines wide |
 | Came off the plate | Contact area, dirty plate, no brim |
 | Corners lifting | Sharp corners, big solid area, draughts, ABS without an enclosure |
@@ -54,4 +67,4 @@ Say which cause the evidence supports, and how sure you are. If it is the design
 - Several loose parts acting on each other, magnet forces, flexible parts bending
 - Whether the design does what the person wanted
 
-`check_print.py` uses fixed angles and widths, so it can warn about something that prints fine, or pass something fussy. The slice is the better witness for small details, and a test piece beats both.
+`check_print.py` uses fixed angles and widths, so it can warn about something that prints fine, or pass something fussy. The slice is the better witness for small details.

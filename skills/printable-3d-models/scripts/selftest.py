@@ -4,7 +4,7 @@ Run it after changing a script or when a new library version misbehaves:  python
 import json, os, subprocess, sys, tempfile
 import numpy as np, trimesh
 from trimesh.boolean import difference, union
-from common import prism
+from common import prism, section
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -15,6 +15,10 @@ def box(x, y, z, at=(0, 0, 0)):
 
 def rod(d, h, at=(0, 0, 0)):
     m = prism(d, h).translate(list(at)).to_mesh(); return trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts))
+
+
+def ball(r, at):
+    m = trimesh.creation.icosphere(subdivisions=4, radius=r); m.apply_translation(at); return m
 
 
 both = trimesh.util.concatenate
@@ -37,6 +41,7 @@ PARTS = {  # name: (mesh, extra arguments, text the report must contain, or None
     "open": (hole, [], "FAIL  open mesh"),
     "metres": (box(.04, .03, .006), [], "FAIL  units"),
     "overlap": (both([box(10, 10, 10), box(10, 10, 10, (5, 0, 0))]), ["--bodies", "2"], "FAIL  overlapping bodies"),
+    "figure": (union([box(24, 16, 6), ball(6, (0, 0, 11.4))]), [], None),
     "tall": (box(4, 4, 60), [], "tall and narrow"),
     "too-big": (box(300, 20, 5), [], "FAIL  bed size"),
 }
@@ -52,6 +57,10 @@ def judge(name, out, want):
     if not ok: print(out)
 
 
+# outlines must close at every height, also where rounding pulls the two ends of a cut apart
+lost = [(y, z) for y in (10.5, 11.5, 13.5, 29.5) for z in np.arange(.1037, 2, .2) if section(box(10, y, 2), z).area < 9 * y]
+judge("40 cuts", f"lost {len(lost)}", "lost 0")
+
 run = lambda *c: (lambda r: r.stdout + r.stderr)(subprocess.run([sys.executable, *c], capture_output=True, text=True))
 with tempfile.TemporaryDirectory() as d:
     for n, (m, extra, want) in PARTS.items():
@@ -64,10 +73,24 @@ with tempfile.TemporaryDirectory() as d:
     for want in ("FAIL  not held", "FAIL  grip is a guess", "FAIL  blocked"): judge("open slot", out, want)
     J = {"parts": {"a": {"disc": [20, 5], "at": [0, 0, 2.5]}, "b": {"disc": [20, 5], "at": [0, 0, 7.6]}}, "clear": [{"a": "a", "b": "b", "min": 0.05, "permanent": True}]}
     json.dump(J, open(f"{d}/b.json", "w")); out = run(f"{HERE}/check_assembly.py", f"{d}/b.json")
-    for want in ("FAIL  gap is a guess", "FAIL  permanent and untested"): judge("0.1 play", out, want)
+    judge("0.1 play", out, "FAIL  gap is a guess")
+    arm = dict(name="hook", length=14, thick=1.6, hook=0.8, material="PETG", often=True)
+    for n, snap, want in (("good snap", arm, None), ("short snap", dict(arm, length=8), "FAIL  snap breaks"), ("shallow snap", dict(arm, hook=0.5), "FAIL  snap lets go")):
+        json.dump({"parts": {}, "snaps": [snap]}, open(f"{d}/s.json", "w")); judge(n, run(f"{HERE}/check_assembly.py", f"{d}/s.json"), want)
     if "--slice" in sys.argv:
         run(f"{HERE}/slice_check.py", f"{d}/tray.stl", "--keep", f"{d}/k")
         judge("pause", run(f"{HERE}/add_pause.py", f"{d}/k/tray.sliced.3mf", "--open-until", "4", "-o", f"{d}/p.3mf"), "PASS: stops after the layer that ends at 4.0")
         washer.export(f"{d}/washer.stl")
         for n, want in SLICED.items(): judge("slice " + n, run(f"{HERE}/slice_check.py", f"{d}/{n}.stl"), want)
+        union([box(10, 10, 5, (-7, 0, 0)), box(10, 10, 5, (7, 0, 0)), box(6, .12, 5)]).export(f"{d}/thin-web.stl")
+        vp = lambda *f: run(f"{HERE}/virtual_print.py", *f)
+        for n, want in (("joint-0.35", None), ("joint-0.1", "FAIL  fuses together"), ("thin-web", "FAIL  falls apart")):
+            judge("virtual " + n, vp(f"{d}/{n}.stl"), want)
+        for hole_d, lip, want in ((6.4, 5, None), (6.2, 5, "FAIL  binds on a fat print"), (6.4, 5.92, "FAIL  slips out of a thin print")):
+            difference([rod(16, 6), rod(hole_d, 6, (0, 0, 2))]).export(f"{d}/cup.stl"); difference([rod(16, 2), rod(lip, 4, (0, 0, -1))]).export(f"{d}/cap.stl")
+            vp(f"{d}/cup.stl", f"{d}/cap.stl")
+            J = {"parts": {"cup": {"file": "cup.stl"}, "cap": {"file": "cap.stl", "at": [0, 0, 6]}, "magnet": {"disc": [6, 3], "at": [0, 0, 3.75], "tol": 0.1}},
+                 "touch": [["cup", "cap"]], "moves": [{"name": "drop in", "part": "magnet", "from": [0, 0, 8], "against": ["cup"]}],
+                 "hold": [{"name": "cap keeps it", "part": "magnet", "to": [0, 0, 8], "against": ["cap"]}]}
+            json.dump(J, open(f"{d}/c.json", "w")); judge(f"pocket {hole_d}, lip {lip}", run(f"{HERE}/check_assembly.py", f"{d}/c.json"), want)
 print("all good" if not bad else f"{bad} wrong"); sys.exit(bool(bad))

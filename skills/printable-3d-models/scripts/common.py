@@ -3,6 +3,9 @@ import json, sys
 import numpy as np
 import trimesh
 import shapely
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.ops import unary_union
 
@@ -24,6 +27,8 @@ def load(path):
     if not isinstance(mesh, trimesh.Trimesh) or not len(mesh.faces):
         sys.exit(f"{path}: no triangles found")
     mesh.merge_vertices()
+    keep = (np.diff(np.sort(mesh.faces, axis=1), axis=1) > 0).all(axis=1)  # triangles that collapsed to a line, common at the poles of spheres
+    if not keep.all(): mesh.update_faces(keep)
     return mesh
 
 
@@ -41,7 +46,11 @@ def section(mesh, z):
     lines = trimesh.intersections.mesh_plane(mesh, [0, 0, 1], [0, 0, z])
     if not len(lines):
         return MultiPolygon()
-    segs = np.round(lines[:, :, :2], 5)
+    # neighbouring triangles give the same point with a tiny difference; pair them up, or outlines stay open and vanish
+    pts = lines[:, :, :2].reshape(-1, 2); pairs = cKDTree(pts).query_pairs(2e-5, output_type="ndarray")
+    n = len(pts); _, group = connected_components(coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n)), directed=False)
+    _, first = np.unique(group, return_index=True)
+    segs = pts[first][group].reshape(-1, 2, 2)
     segs = segs[np.any(segs[:, 0] != segs[:, 1], axis=1)]
     path = trimesh.load_path(segs)
     rings = [Polygon(d) for d in path.discrete if len(d) >= 4 and np.allclose(d[0], d[-1])]

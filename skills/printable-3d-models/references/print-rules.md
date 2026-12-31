@@ -1,6 +1,6 @@
 # Print rules (FDM, 0.4 mm nozzle, 0.2 mm layers)
 
-Starting values, not laws. Sources differ, so tight cases need a slice or a test piece. Angles are from vertical.
+Starting values, not laws. Sources differ, so let the slice decide tight cases. Angles are from vertical.
 
 | Feature | Use | Limit | Notes |
 |---|---|---|---|

@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The reply says that fit is unproven until printed and offers or includes a small test piece
+The magnets were shown to go in with holes printed small and magnets at the large end of their size

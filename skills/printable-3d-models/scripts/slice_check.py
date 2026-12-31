@@ -11,7 +11,7 @@ time and grams. It also covers other makers' printers: add --vendor Prusa, Creal
 Why not call the slicer directly: from the command line it does NOT apply the settings that a profile inherits.
 It slices with built-in defaults and says "Success". This script merges the whole chain first.
 """
-import argparse, glob, json, math, os, re, signal, subprocess, sys, tempfile
+import argparse, glob, json, math, os, re, shutil, signal, subprocess, sys, tempfile
 import numpy as np
 import shapely
 from shapely.geometry import LineString, box
@@ -125,22 +125,30 @@ def draw(rows, path, mm):
     im.save(path)
 
 
+def slice_mesh(mesh, a, machine, process, filament, work, name="part"):
+    """(toolpaths, settings used, shift from mesh to plate, why it failed or None, details). mesh must sit on z=0."""
+    # auto-arrange turns round parts, so place the part in the middle of the plate and leave it alone
+    bed = np.array([[float(v) for v in q.split("x")] for q in machine["printable_area"]])
+    placed = mesh.copy(); placed.apply_translation([*((bed.min(0) + bed.max(0)) / 2 - mesh.bounds.mean(0)[:2]), 0])
+    src = f"{work}/{name}.stl"; placed.export(src)
+    res, g = run(src, machine, process, filament, work, a.supports)
+    if res.get("return_code") != 0 or not os.path.exists(g):
+        return {}, {}, (0, 0), str(res.get("error_string", "unknown error")).strip(), {}
+    L, cfg = toolpaths(g)
+    shift = placed.bounds[0][:2] - mesh.bounds[0][:2]
+    pts = np.concatenate([np.asarray(p) for z in L for f, w, p in L[z] if f not in SKIP] or [np.zeros((1, 2))])
+    if (pts.min(0) < placed.bounds[0][:2] - 1).any() or (pts.max(0) > placed.bounds[1][:2] + 1).any():
+        return L, cfg, shift, "the slicer moved the part on the plate, so layers can't be compared", {}
+    return L, cfg, shift, None, dict(plate=res["sliced_plates"][0], head=open(g, errors="replace").read(4000), project=f"{work}/out/sliced.3mf")
+
+
 def check(stl, a, machine, process, filament):
     R = Report(); mesh = on_bed(load(stl))
     with tempfile.TemporaryDirectory() as work:
-        src = f"{work}/{os.path.basename(stl)}"
-        if not src.lower().endswith(".stl"): src += ".stl"
-        # auto-arrange turns round parts, so place the part in the middle of the plate and leave it alone
-        bed = np.array([[float(v) for v in q.split("x")] for q in machine["printable_area"]])
-        placed = mesh.copy(); placed.apply_translation([*((bed.min(0) + bed.max(0)) / 2 - mesh.bounds.mean(0)[:2]), 0])
-        placed.export(src)
-        res, g = run(src, machine, process, filament, work, a.supports)
-        if res.get("return_code") != 0 or not os.path.exists(g):
-            R.add("FAIL", "slicer refused", res.get("error_string", "unknown error").strip()); return R
-        L, cfg = toolpaths(g)
-        head = open(g, errors="replace").read(4000)
-        plate = res["sliced_plates"][0]
-        if a.keep: os.makedirs(a.keep, exist_ok=True); os.replace(f"{work}/out/sliced.3mf", f"{a.keep}/{os.path.splitext(os.path.basename(stl))[0]}.sliced.3mf")
+        L, cfg, shift, why, info = slice_mesh(mesh, a, machine, process, filament, work, os.path.splitext(os.path.basename(stl))[0])
+        if why: R.add("FAIL", "slicer refused", why); return R
+        plate, head = info["plate"], info["head"]
+        if a.keep: os.makedirs(a.keep, exist_ok=True); shutil.move(info["project"], f"{a.keep}/{os.path.splitext(os.path.basename(stl))[0]}.sliced.3mf")
     grams = re.search(r"total filament weight \[g\] : ([\d.]+)", head)
     print(f"\n{os.path.basename(stl)}: {plate['total_predication'] / 60:.0f} min, {grams.group(1) if grams else '?'} g, {len(L)} layers")
     used = {k: cfg.get(k) for k in ("layer_height", "wall_loops", "sparse_infill_density", "elefant_foot_compensation", "wall_generator", "enable_support", "nozzle_temperature", "curr_bed_type")}
@@ -151,10 +159,6 @@ def check(stl, a, machine, process, filament):
             R.add("WARN", "setting ignored", f"asked for {k}={asked}, the slicer used {used[k]}")
     if plate.get("warning_message"): R.add("WARN", "slicer warning", plate["warning_message"])
 
-    shift = placed.bounds[0][:2] - mesh.bounds[0][:2]
-    pts = np.concatenate([np.asarray(p) for z in L for f, w, p in L[z] if f not in SKIP] or [np.zeros((1, 2))])
-    if (pts.min(0) < placed.bounds[0][:2] - 1).any() or (pts.max(0) > placed.bounds[1][:2] + 1).any():
-        R.add("WARN", "moved on the plate", "the slicer moved the part, so layers were not compared"); return R
     prev = None; low = 0.0; rows = []
     want = {min(L, key=lambda z: abs(z - q)) for q in a.at} if a.picture else set()
     foot = float(cfg.get("elefant_foot_compensation", 0) or 0)
@@ -209,19 +213,21 @@ def cen(p):
     return p.centroid.coords[0]
 
 
-if __name__ == "__main__":
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL) if hasattr(signal, "SIGPIPE") else None
-    P = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def options(doc):
+    P = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     P.add_argument("files", nargs="*")
     P.add_argument("--printer", default="Bambu Lab X2D"); P.add_argument("--nozzle", default="0.4")
     P.add_argument("--process", default="0.20mm Standard"); P.add_argument("--filament", default="Bambu PLA Basic")
     P.add_argument("--plate", default="Textured PEI Plate", help="Bambu plate type: Textured PEI Plate, Cool Plate, Engineering Plate, High Temp Plate")
     P.add_argument("--vendor", default="BBL"); P.add_argument("--list")
     P.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="change a process setting")
-    P.add_argument("--supports", action="store_true"); P.add_argument("--max-bridge", type=float, default=3)
-    P.add_argument("--picture"); P.add_argument("--at", type=float, nargs="+", default=[0.2, 1.0])
-    P.add_argument("--keep", help="folder for the sliced 3MF files"); P.add_argument("--json")
-    a = P.parse_args()
+    P.add_argument("--supports", action="store_true"); P.add_argument("--json")
+    return P
+
+
+def profiles(a, P):
+    """The merged machine, process and filament settings for the parsed options."""
+    if hasattr(signal, "SIGPIPE"): signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     if not os.path.exists(APP): sys.exit("No slicer here. Run setup.sh. If the download is refused, say plainly that nothing was sliced.")
     if a.list is not None:
         for kind in ("machine", "process", "filament"):
@@ -240,6 +246,16 @@ if __name__ == "__main__":
         process[k] = [v] * len(process[k]) if isinstance(process[k], list) else v
     process["curr_bed_type"] = a.plate
     if a.supports: process["enable_support"] = "1"
+    return machine, process, filament
+
+
+if __name__ == "__main__":
+    P = options(__doc__)
+    P.add_argument("--max-bridge", type=float, default=3)
+    P.add_argument("--picture"); P.add_argument("--at", type=float, nargs="+", default=[0.2, 1.0])
+    P.add_argument("--keep", help="folder for the sliced 3MF files")
+    a = P.parse_args()
+    machine, process, filament = profiles(a, P)
     reports = {s: check(s, a, machine, process, filament) for s in a.files}
     for s, r in reports.items(): r.show(os.path.basename(s))
     finish(reports, a.json)

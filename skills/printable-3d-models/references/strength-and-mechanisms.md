@@ -15,7 +15,7 @@ Datasheet values, solid bars, room temperature, short load. XY is along the laye
 | PA6-GF (dry) | 75 / 27 | 2.9 | high |
 | TPU 95A | 27 / 22 | 0.01 | n/a |
 
-- **Don't design to the Z column.** Independent tests found upright PLA near 5 MPa against 55 on its edge. Use at most half the XY strength across layers, less for thin features, then a safety factor of 2 for steady and harmless, 4 for knocks or repeats.
+- **Don't design to the Z column.** Independent tests found upright PLA near 5 MPa against 55 on its edge. Use at most half the XY strength across layers, less for thin features, then a safety factor of 2 for steady and harmless, 4 for knocks or repeats. Those cover the unknowns already, so don't stack more on top.
 - PLA creeps. Keep a constant load under a quarter of its strength, and never rely on a PLA spring or snap that stays bent.
 - Add walls before infill. In one test, 6 walls at 15% matched 2 walls at 100%.
 - PLA is brittle in a knock. **A static pass says nothing about a drop.** Estimate the drop too, and for a thing held in the hand assume waist height onto a hard floor.
@@ -35,14 +35,15 @@ Strain = 1.5·h·y / L² (thickness h, deflection y, length L). Limits, from mak
 | Opened once or twice | 1.5% | 2.5% | 2.5% | 3.5% |
 | Opened often | 1% | 1.5% | 1.5% | 2.5% |
 
-Print the arm lying down, or it splits at the root. Root fillet of at least h/2, and a stop so it can't be bent too far. **A one-way snap needs a test piece of the snap itself**, because a bad one can't be opened to fix.
+Print the arm lying down, or it splits at the root. Root fillet of at least h/2, and a stop so it can't be bent too far. Put it under `snaps` in `assembly.json`, which checks it with a thick arm and with a shallow hook. Prefer a snap that can be opened again, with a sloped back or a tool slot. If a one-way snap is the only thing keeping a part together, use a screw or make the closing face slide in and lock by shape.
 
 ## Moving parts
 
 - Print-in-place joints: 0.3 to 0.5 per side, two or more layers up and down, nothing past 45° inside.
 - Living hinges last only in TPU, PP or nylon.
 - Gears: module 1 or more, 0.2 to 0.3 backlash, printed flat.
-- Detents and clicks can't be predicted well. Make the bump or magnet gap easy to change, and test one position first.
+- Detents and clicks are hard to predict, so make them adjustable without a reprint: a screw that sets the preload, magnets that can be stacked or spaced, or a spring arm long enough that 0.2 mm changes little.
+- Springs: a long, thin, low-strain arm gives nearly the same force when it prints 0.1 mm off. A short stiff one doesn't, since force goes with thickness cubed.
 - Rattle comes from loose parts. Close the gap, clamp it, or put something soft between.
 - Sweep the whole range with `check_assembly.py`, also with the clearance taken up to one side.
 

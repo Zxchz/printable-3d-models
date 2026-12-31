@@ -227,7 +227,8 @@ def check(path, a, spec):
         low = np.where((air < 2 * a.layer - 0.01) & (np.abs(mesh.face_normals[tri][:, 2]) > 0.9))[0]
         for z0 in sorted({round(hit[j][2], 1) for j in low}):
             j = min((j for j in low if round(hit[j][2], 1) == z0), key=lambda j: air[j])
-            R.add("FAIL" if air[j] < a.layer * 0.9 else "WARN", "thin horizontal gap", f"{air[j]:.2f} mm of air under a flat face; under two layers it tends to bond", hit[j][:2], z0)
+            level = abs(out[down][ray[j]][2]) > 0.999 and abs(mesh.face_normals[tri[j]][2]) > 0.999  # curved shapes that melt into each other leave a harmless wedge
+            R.add("FAIL" if air[j] < a.layer * 0.9 and level else "WARN", "thin horizontal gap", f"{air[j]:.2f} mm of air under a {'flat' if level else 'curved'} face; under two layers it tends to bond" + ("" if level else ", which is fine where the shapes are joined anyway"), hit[j][:2], z0)
     return R
 
 
