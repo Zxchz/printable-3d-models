@@ -4,7 +4,7 @@
 
 **An agent skill that finds out why a 3D print will fail before you print it.**
 
-[![skills.sh](https://skills.sh/b/Zxchz/printable-3d-models)](https://skills.sh/Zxchz/printable-3d-models)
+[![Install with npx skills](https://img.shields.io/badge/install-npx%20skills-1a2128)](https://skills.sh/Zxchz/printable-3d-models)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d96e8)](LICENSE)
 
 ```bash
