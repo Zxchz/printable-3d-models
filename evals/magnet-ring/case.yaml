@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: magnet-ring
+expected_outcome: |
+  Printable parts whose magnets are held by shape, with fit limits stated honestly.

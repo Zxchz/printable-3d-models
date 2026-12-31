@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: loose-pocket
+expected_outcome: |
+  Stops retuning the press fit and changes how the magnet is held.
