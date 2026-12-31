@@ -42,6 +42,7 @@ Every pair that is not listed under "clear", "touch" or "press" must simply not 
 import itertools, os, sys
 import manifold3d as m3
 from common import *
+from lock_checks import report
 
 
 def solid(mesh):
@@ -74,7 +75,7 @@ def spin(s, axis, about, deg):
 
 def main(path):
     J = json.load(open(path)); folder = os.path.dirname(os.path.abspath(path)); err = J.get("print_error", 0.1)
-    R = Report()
+    R = Report(); report(R, path)
     S = {k: make(p, folder) for k, p in J["parts"].items()}
     BIG = {k: make(p, folder, p.get("tol", 0)) for k, p in J["parts"].items()}
     known = set(S)

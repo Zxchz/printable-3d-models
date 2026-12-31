@@ -22,7 +22,7 @@ Datasheet values, solid bars, room temperature, short load. XY is along the laye
 
 ## Testing honestly
 
-- Set the load, where it acts and the target before running a test. Put the load where the parts really touch.
+- Set the load, where it acts and the target before running a test, and lock that file with `lock_checks.py`. Put the load where the parts really touch.
 - If it fails, change the design. If you believe the test was wrong, say so in the reply, with both results. Moving the load until it passes hides the weak point from the person who will find it.
 - Vary the thing most likely to be off: layer bonding, wall 0.1 mm thinner, weak or strong magnets.
 

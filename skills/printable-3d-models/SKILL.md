@@ -11,7 +11,7 @@ The person describes an object. They should be able to print your file once and 
 
 No printer is perfect, so a first print can't be guaranteed. Get the odds as high as you can, then say in one or two lines what is still uncertain.
 
-The steps and numbers here are starting points. Leave them when you have a better reason. Two things stay fixed, since breaking them hides faults from the person: don't loosen a check to make it pass, and run the final checks on the exact files you send.
+The steps and numbers here are starting points. Leave them when you have a better reason. Two things stay fixed, since breaking them hides faults from the person: don't weaken a target to make it pass, and run the final checks on the exact files you send.
 
 Run `bash scripts/setup.sh` once. Work in your own folder and call the scripts by full path, since the skill folder may be read-only. Setup installs Python packages and Bambu Studio (about 190 MB). If the slicer can't be installed, carry on and say plainly that nothing was sliced.
 
@@ -58,6 +58,14 @@ Read what the job needs:
 
 Write the numbers down before modelling, because numbers written afterwards only describe what you happened to draw: `spec.json` for sizes, bodies and key holes (format: `check_print.py -h`), and `assembly.json` if there is more than one part or any hardware (format: `check_assembly.py -h`).
 
+Then lock them, together with your requirement list and any load test you set up in another CAD tool:
+
+```bash
+python3 scripts/lock_checks.py lock requirements.json spec.json assembly.json slam.test.txt
+```
+
+This is here because an agent once moved the load in a strength test until a weak part passed. The checks now fail when a locked target changes. When one fails, change the model. If the target itself was wrong, `accept` the change with a reason. The old value, new value and reason then stay in every report, and go in your reply.
+
 ## 3. Print it in software
 
 ```bash
@@ -86,7 +94,7 @@ Work out loads with numbers, then stop when it is strong enough for its job. **E
 
 For something with moving parts, several pieces or a print of several hours, get a second opinion if you can start a separate agent. Give it the person's own words and the files, not your reasoning, and ask it to find what would stop the first print from working. Check its claims before acting on them, since a reviewer can be wrong or too cautious.
 
-Finally, go through the requirement list. Each line needs its proof or a plain "not proven".
+Finally, run `scripts/lock_checks.py show` and go through the requirement list. Each line needs its proof or a plain "not proven".
 
 ## 5. Hand over the finished files
 
@@ -95,6 +103,7 @@ Send one obvious file to print, on the bed in the right orientation. If it needs
 - what it is and what you assumed
 - material, print time and grams, and only the settings that differ from the stock profile
 - the assembly steps, if any
+- any target you changed after locking it, and why
 - what is still uncertain and how likely it is to matter. Geometry you measured is a fact. Feel, sound, strength and wear are estimates
 
 ## When a print fails

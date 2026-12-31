@@ -26,7 +26,7 @@ It works with any agent that reads `SKILL.md` files and can run Python, such as 
 | The gap | Evidence | What this skill does |
 |---|---|---|
 | **Parts that don't work together** | On the [MUSE benchmark](https://arxiv.org/html/2605.28579v2), the best model scored 49% on manufacturability and 54% on assemblability | Measures overlaps, gaps and insertion paths, bought hardware included |
-| **Passing the checks, failing the job** | In [CADAgentBench](https://arxiv.org/pdf/2612.06015), about two thirds of the top design agents' failures had passed every check the agent could see | Has the agent list what the object must do, including what you didn't say, and forbids changing a check to pass it |
+| **Passing the checks, failing the job** | In [CADAgentBench](https://arxiv.org/pdf/2612.06015), about two thirds of the top design agents' failures had passed every check the agent could see | Has the agent list what the object must do, including what you didn't say, then locks those targets. Changing one fails the checks until the agent gives a reason, and the reason stays in the report |
 | **Print advice from memory** | In [one study](https://arxiv.org/html/2608.22128), advice from an LLM alone led to a good print in 9 of 24 trials. Adding measured geometry and a materials database made it 18 of 24 | Measures the actual mesh and the actual toolpaths |
 | **Guessed fits** | On a real print, an M3 nut wouldn't go into a pocket drawn 0.2 mm wider than the nut, with small grip ribs | Repeats every fit with the print too big and too small. The picture above is that pocket without the ribs |
 
@@ -55,6 +55,7 @@ If you know a skill that already does one of these, open an issue and I'll corre
 | `check_assembly.py` | Do the parts and hardware go together, move, and stay in, on those prints too? |
 | `slice_check.py` | What does the slicer really print, and what did it drop? |
 | `add_pause.py` | Does the printer stop at the right layer for magnets? |
+| `lock_checks.py` | Did the agent change a target to make it pass? |
 | `render.py` | Does it look right from every side, and cut open? |
 | `selftest.py` | Do the checkers still catch planted faults? |
 
@@ -88,6 +89,7 @@ npx skills add Zxchz/printable-3d-models -g
 
 - **It can't promise a perfect first print, and it hasn't been proven to reduce failed ones.** The scripts catch the faults planted in `selftest.py`, but nobody has run a controlled comparison with and without the skill.
 - The software print assumes a tuned printer. It doesn't know about warping, damp filament, a dirty plate or layer bonding, and it can't predict feel or sound.
+- The lock makes a changed target visible. It can't stop an agent that deletes the lock file, so for a hard block, add a rule in your agent's own settings.
 - It doesn't simulate several loose magnets pulling on each other, or parts that bend.
 - The slicer check is for filament printers. Bambu profiles are the best tested. Other brands go through the profiles that ship with Bambu Studio.
 - The ARM setup was tested by imitating an ARM machine, not on a real one.

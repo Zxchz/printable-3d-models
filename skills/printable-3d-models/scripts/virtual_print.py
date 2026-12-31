@@ -73,6 +73,7 @@ def check(stl, a, machine, process, filament):
     with tempfile.TemporaryDirectory() as work:
         L, cfg, shift, why, _ = sc.slice_mesh(mesh, a, machine, process, filament, work)
     if why: R.add("FAIL", "slicer refused", why); return R
+    sc.ignored(R, cfg, a, process, filament)
     lay = layers_as_printed(mesh, L, shift)
     if not lay: R.add("FAIL", "nothing printed", "the slicer laid no plastic for this part"); return R
     stem = os.path.splitext(stl)[0]
@@ -95,5 +96,6 @@ if __name__ == "__main__":
     a = P.parse_args()
     machine, process, filament = sc.profiles(a, P)
     reports = {s: check(s, a, machine, process, filament) for s in a.files}
+    for r in reports.values(): sc.looser(r, P, a, lower=["error", "squash"])
     for s, r in reports.items(): r.show(os.path.basename(s))
     finish(reports, a.json)

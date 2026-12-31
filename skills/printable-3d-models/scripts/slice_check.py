@@ -16,6 +16,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, box
 from common import *
+from lock_checks import looser
 
 DIR = os.environ.get("SLICER_DIR", os.path.expanduser("~/.cache/printable-3d-models/slicer"))
 APP = os.environ.get("BAMBU_STUDIO", next((p for p in (f"{DIR}/run.sh",) if os.path.exists(p)), f"{DIR}/squashfs-root/AppRun"))
@@ -135,11 +136,31 @@ def slice_mesh(mesh, a, machine, process, filament, work, name="part"):
     if res.get("return_code") != 0 or not os.path.exists(g):
         return {}, {}, (0, 0), str(res.get("error_string", "unknown error")).strip(), {}
     L, cfg = toolpaths(g)
-    shift = placed.bounds[0][:2] - mesh.bounds[0][:2]
+    # some machines print with a fixed nozzle offset (2 mm in Y on the P1 and X1 series), which the G-code has subtracted
+    offset = [float(v) for v in re.split("[x,;]", cfg.get("extruder_offset", "0x0"))[:2]]
+    shift = placed.bounds[0][:2] - mesh.bounds[0][:2] - offset
     pts = np.concatenate([np.asarray(p) for z in L for f, w, p in L[z] if f not in SKIP] or [np.zeros((1, 2))])
-    if (pts.min(0) < placed.bounds[0][:2] - 1).any() or (pts.max(0) > placed.bounds[1][:2] + 1).any():
+    if (pts.min(0) < mesh.bounds[0][:2] + shift - 1).any() or (pts.max(0) > mesh.bounds[1][:2] + shift + 1).any():
         return L, cfg, shift, "the slicer moved the part on the plate, so layers can't be compared", {}
     return L, cfg, shift, None, dict(plate=res["sliced_plates"][0], head=open(g, errors="replace").read(4000), project=f"{work}/out/sliced.3mf")
+
+
+def ignored(R, cfg, a, *profiles):
+    """The slicer's own "success" only means that it ran. Compares every setting asked for with what the G-code says was used."""
+    first = lambda v: (v[0] if isinstance(v, list) and v else v if isinstance(v, str) else "").strip().strip('"').rstrip("%")
+    def same(x, y):
+        try: return abs(float(x) - float(y)) < 1e-6
+        except ValueError: return x == y
+    big = {"layer_height", "initial_layer_print_height", "wall_loops", "line_width", "outer_wall_line_width", "elefant_foot_compensation", "sparse_infill_density",
+           "top_shell_layers", "bottom_shell_layers", "enable_support", "xy_hole_compensation", "xy_contour_compensation", "brim_type", "nozzle_temperature", "curr_bed_type", *(kv.split("=")[0] for kv in a.set)}
+    n = 0
+    for p in profiles:
+        for k, v in p.items():
+            want, got = first(v), first(re.split("[,;]", cfg.get(k, "")))
+            if k not in cfg or not want or "gcode" in k or k.endswith("_id") or k == "pre_start_fan_time": continue  # the slicer always sets that last one itself
+            n += 1
+            if not same(want, got): R.add("FAIL" if k in big else "WARN", "setting ignored", f"asked for {k}={want}, the slicer used {got or 'nothing'}")
+    print(f"  {n} settings compared with the ones in the G-code")
 
 
 def check(stl, a, machine, process, filament):
@@ -153,10 +174,7 @@ def check(stl, a, machine, process, filament):
     print(f"\n{os.path.basename(stl)}: {plate['total_predication'] / 60:.0f} min, {grams.group(1) if grams else '?'} g, {len(L)} layers")
     used = {k: cfg.get(k) for k in ("layer_height", "wall_loops", "sparse_infill_density", "elefant_foot_compensation", "wall_generator", "enable_support", "nozzle_temperature", "curr_bed_type")}
     print("  settings the slicer used:", ", ".join(f"{k}={v}" for k, v in used.items()))
-    for k in ("layer_height", "wall_loops", "elefant_foot_compensation", "sparse_infill_density"):
-        asked = process.get(k); asked = asked[0] if isinstance(asked, list) else asked
-        if asked is not None and used[k] is not None and str(asked).rstrip("%") != used[k].split(",")[0].rstrip("%"):
-            R.add("WARN", "setting ignored", f"asked for {k}={asked}, the slicer used {used[k]}")
+    ignored(R, cfg, a, process, filament)
     if plate.get("warning_message"): R.add("WARN", "slicer warning", plate["warning_message"])
 
     prev = None; low = 0.0; rows = []
@@ -257,5 +275,6 @@ if __name__ == "__main__":
     a = P.parse_args()
     machine, process, filament = profiles(a, P)
     reports = {s: check(s, a, machine, process, filament) for s in a.files}
+    for r in reports.values(): looser(r, P, a, higher=["max_bridge"])
     for s, r in reports.items(): r.show(os.path.basename(s))
     finish(reports, a.json)

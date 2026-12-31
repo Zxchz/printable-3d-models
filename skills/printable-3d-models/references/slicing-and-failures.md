@@ -5,7 +5,7 @@ Contents: using slice_check.py · virtual_print.py · settings worth changing ·
 ## slice_check.py
 
 - Find names with `--list "X2D"`, or for other makers `--vendor Creality --list "Ender-3"`. Vendors in the download: BBL, Prusa, Creality, Anycubic, Elegoo, Anker, Qidi, Voron and a few more. If their exact model is missing, use the nearest one with the same nozzle and bed, and say so.
-- It prints the settings the slicer really used. Read that line. Called directly from the command line, Bambu Studio ignores inherited profile values, uses built-in defaults and still reports success. The script merges the profiles first, so don't bypass it.
+- "Success" from a slicer only means that it ran. Called directly from the command line, Bambu Studio ignores inherited profile values, uses built-in defaults and still reports success. So the script merges the profiles first, then compares about 300 settings with the ones written in the G-code, and the plastic with your model. Don't bypass it. If you use another slicer or converter, check its output the same way, not its exit code.
 - Change settings with `--set wall_loops=4`. Tell the person each one that differs from the stock profile.
 - `--picture` with `--at` heights shows the plastic (walls blue, fill grey, bridges and overhangs red) against the model's outline (black). Look at layer 1, layer 2, and through each small feature.
 - `--keep DIR` saves the sliced 3MF. It is for inspection. Nobody has confirmed how it opens in Bambu Studio's window, so send the plain STL or 3MF as the print file.
@@ -17,6 +17,7 @@ Contents: using slice_check.py · virtual_print.py · settings worth changing ·
 | first layer loses detail | Start the feature above layer 1, lead in at 45°, or `--set elefant_foot_compensation=0` |
 | printed in mid-air | Turn, split, or support it |
 | wall over nothing | A bridge edge or steep curve. Fine if hidden and short, otherwise chamfer it |
+| setting ignored | The print would differ from what you planned. Find the right setting name with `--list`, or change the profile |
 | slicer refused | Read its message. Often an object outside the plate, a floating part, or a filament that doesn't suit the `--plate` |
 
 ## virtual_print.py

@@ -71,18 +71,37 @@ with tempfile.TemporaryDirectory() as d:
          "moves": [{"name": "down through the roof", "part": "magnet", "from": [0, 0, 6], "against": ["tray"]}]}
     json.dump(J, open(f"{d}/a.json", "w")); out = run(f"{HERE}/check_assembly.py", f"{d}/a.json")
     for want in ("FAIL  not held", "FAIL  grip is a guess", "FAIL  blocked"): judge("open slot", out, want)
+    # targets that change after they were written down
+    spec = lambda x, **k: json.dump({"plate.stl": dict(size=[x, 30, 6], **k)}, open(f"{d}/spec.json", "w"))
+    pr = lambda *x: run(f"{HERE}/check_print.py", f"{d}/plate.stl", "--printer", "X2D", "--expect", f"{d}/spec.json", *x)
+    spec(40); judge("spec as written", pr(), None)
+    spec(41); judge("spec edited", pr(), "FAIL  check changed: spec.json, plate.stl > size: [40, 30, 6] -> [41, 30, 6]")
+    spec(40, tol=5); judge("spec made sloppy", pr(), "FAIL  check changed")
+    spec(40); judge("spec put back", pr(), None)
+    spec(40, bodies=1); run(f"{HERE}/lock_checks.py", "accept", f"{d}/spec.json", "--reason", "one body was always meant"); out = pr()
+    judge("change with a reason", out, "Reason given: one body was always meant")
+    judge("looser limit", pr("--min-wall", "0.3"), "WARN  looser limit")
+    def moved(at, to):
+        json.dump({"parts": {"m": {"disc": [5, 2], "at": at}, "n": {"disc": [5, 2]}}, "moves": [{"name": "in", "part": "m", "from": to, "against": ["n"]}]}, open(f"{d}/m.json", "w"))
+        return run(f"{HERE}/check_assembly.py", f"{d}/m.json")
+    judge("assembly as written", moved([0, 0, 5], [0, 0, 9]), None); judge("part moved", moved([0, 0, 6], [0, 0, 9]), None)
+    judge("path shortened", moved([0, 0, 6], [0, 0, 1]), "FAIL  check changed: m.json, moves > in > from")
+    open(f"{d}/slam.test.txt", "w").write("load 40 N at rim\n"); lk = lambda *x: run(f"{HERE}/lock_checks.py", *x, f"{d}/slam.test.txt"); lk("lock")
+    open(f"{d}/slam.test.txt", "w").write("load 40 N at hub\n"); judge("load moved in another tool's test", lk("show"), "+load 40 N at hub")
     J = {"parts": {"a": {"disc": [20, 5], "at": [0, 0, 2.5]}, "b": {"disc": [20, 5], "at": [0, 0, 7.6]}}, "clear": [{"a": "a", "b": "b", "min": 0.05, "permanent": True}]}
     json.dump(J, open(f"{d}/b.json", "w")); out = run(f"{HERE}/check_assembly.py", f"{d}/b.json")
     judge("0.1 play", out, "FAIL  gap is a guess")
     arm = dict(name="hook", length=14, thick=1.6, hook=0.8, material="PETG", often=True)
     for n, snap, want in (("good snap", arm, None), ("short snap", dict(arm, length=8), "FAIL  snap breaks"), ("shallow snap", dict(arm, hook=0.5), "FAIL  snap lets go")):
-        json.dump({"parts": {}, "snaps": [snap]}, open(f"{d}/s.json", "w")); judge(n, run(f"{HERE}/check_assembly.py", f"{d}/s.json"), want)
+        f = f"{d}/{n}.json"; json.dump({"parts": {}, "snaps": [snap]}, open(f, "w")); judge(n, run(f"{HERE}/check_assembly.py", f), want)
     if "--slice" in sys.argv:
         run(f"{HERE}/slice_check.py", f"{d}/tray.stl", "--keep", f"{d}/k")
         judge("pause", run(f"{HERE}/add_pause.py", f"{d}/k/tray.sliced.3mf", "--open-until", "4", "-o", f"{d}/p.3mf"), "PASS: stops after the layer that ends at 4.0")
         washer.export(f"{d}/washer.stl")
         for n, want in SLICED.items(): judge("slice " + n, run(f"{HERE}/slice_check.py", f"{d}/{n}.stl"), want)
         union([box(10, 10, 5, (-7, 0, 0)), box(10, 10, 5, (7, 0, 0)), box(6, .12, 5)]).export(f"{d}/thin-web.stl")
+        for p in ("Bambu Lab P1S", "Bambu Lab A1 mini"): judge("slice on " + p, run(f"{HERE}/slice_check.py", f"{d}/plate.stl", "--printer", p), None)
+        judge("setting lost", run("-c", f"import sys; sys.path.insert(0, {HERE!r}); sys.argv = ['x']; import slice_check as s, argparse; R = s.Report(); s.ignored(R, {{'wall_loops': '2'}}, argparse.Namespace(set=[]), {{'wall_loops': '4'}}); R.show('x')"), "FAIL  setting ignored: asked for wall_loops=4, the slicer used 2")
         vp = lambda *f: run(f"{HERE}/virtual_print.py", *f)
         for n, want in (("joint-0.35", None), ("joint-0.1", "FAIL  fuses together"), ("thin-web", "FAIL  falls apart")):
             judge("virtual " + n, vp(f"{d}/{n}.stl"), want)
@@ -92,5 +111,5 @@ with tempfile.TemporaryDirectory() as d:
             J = {"parts": {"cup": {"file": "cup.stl"}, "cap": {"file": "cap.stl", "at": [0, 0, 6]}, "magnet": {"disc": [6, 3], "at": [0, 0, 3.75], "tol": 0.1}},
                  "touch": [["cup", "cap"]], "moves": [{"name": "drop in", "part": "magnet", "from": [0, 0, 8], "against": ["cup"]}],
                  "hold": [{"name": "cap keeps it", "part": "magnet", "to": [0, 0, 8], "against": ["cap"]}]}
-            json.dump(J, open(f"{d}/c.json", "w")); judge(f"pocket {hole_d}, lip {lip}", run(f"{HERE}/check_assembly.py", f"{d}/c.json"), want)
+            f = f"{d}/c{hole_d}-{lip}.json"; json.dump(J, open(f, "w")); judge(f"pocket {hole_d}, lip {lip}", run(f"{HERE}/check_assembly.py", f), want)
 print("all good" if not bad else f"{bad} wrong"); sys.exit(bool(bad))

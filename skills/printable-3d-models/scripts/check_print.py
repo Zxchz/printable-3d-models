@@ -17,6 +17,7 @@ import numpy as np
 from shapely.affinity import rotate
 from shapely.geometry import LineString, MultiPoint, Point
 from common import *
+from lock_checks import looser, report
 
 
 def cen(p):
@@ -260,5 +261,7 @@ if __name__ == "__main__":
     reports = {}
     for f in a.files:
         reports[f] = check(f, a, spec.get(os.path.basename(f), {}))
+        looser(reports[f], P, a, lower=["min_wall", "min_floor", "min_gap", "foot"], higher=["overhang", "max_bridge", "max_ledge"])
+        if a.expect and f == a.files[0]: report(reports[f], a.expect)
         reports[f].show(os.path.basename(f))
     finish(reports, a.json)
